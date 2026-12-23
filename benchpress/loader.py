@@ -137,6 +137,14 @@ def load_suite(path: Path) -> LoadedSuite:
                         f"Suite {resolved_path}: case '{case.id}' schema_file not found at "
                         f"'{assertion.schema_file}' (resolved: {schema_path})."
                     )
+            elif assertion.type == "python" and assertion.file is not None:
+                rel_file, _ = assertion.file.rsplit(":", 1)
+                plugin_path = (suite_dir / rel_file.strip()).resolve()
+                if not plugin_path.is_file():
+                    raise SuiteLoadError(
+                        f"Suite {resolved_path}: case '{case.id}' python assertion file not found "
+                        f"at '{rel_file}' (resolved: {plugin_path})."
+                    )
 
     return LoadedSuite(
         spec=spec,

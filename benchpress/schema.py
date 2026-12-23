@@ -15,8 +15,10 @@ AssertionType = Literal[
     "not_contains",
     "max_tokens",
     "max_latency_ms",
+    "max_cost_usd",
     "tool_called",
     "llm_judge",
+    "python",
 ]
 
 
@@ -89,6 +91,8 @@ class AssertionSpec(BaseModel):
     base_url: str | None = None
     api_key_env: str | None = None
     temperature: float | None = None
+    file: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_by_type(self) -> AssertionSpec:
@@ -114,7 +118,7 @@ class AssertionSpec(BaseModel):
         elif self.type in {"contains", "not_contains"}:
             if self.value is None:
                 raise ValueError(f"{self.type} assertion requires 'value'.")
-        elif self.type in {"max_tokens", "max_latency_ms"}:
+        elif self.type in {"max_tokens", "max_latency_ms", "max_cost_usd"}:
             if self.limit is None:
                 raise ValueError(f"{self.type} assertion requires 'limit'.")
             if self.limit < 0:
@@ -140,6 +144,17 @@ class AssertionSpec(BaseModel):
                 )
         elif self.type == "llm_judge" and (not self.rubric or not self.rubric.strip()):
             raise ValueError("llm_judge assertion requires a non-empty 'rubric'.")
+        elif self.type == "python":
+            if not self.file or ":" not in self.file:
+                raise ValueError(
+                    "python assertion requires 'file' in 'path/to/checks.py:func_name' format."
+                )
+            rel_file, func_name = self.file.rsplit(":", 1)
+            if not rel_file.strip() or not func_name.strip():
+                raise ValueError(
+                    "python assertion requires both a file path and function name "
+                    "in 'file' ('path/to/checks.py:func_name')."
+                )
         return self
 
 

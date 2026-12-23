@@ -16,6 +16,7 @@ from benchpress.baseline import (
     load_baseline,
     save_baseline,
 )
+from benchpress.cache import clear_cache, get_cache_stats
 from benchpress.loader import SuiteLoadError, discover_suite_files, load_suite
 from benchpress.providers.base import ProviderError
 from benchpress.reporters.github import write_github_summary
@@ -28,6 +29,26 @@ app = typer.Typer(
     help="Local-first regression runner for AI prompts, system instructions, and tool schemas.",
     no_args_is_help=True,
 )
+cache_app = typer.Typer(
+    help="Inspect or clear the local SQLite response cache.",
+    no_args_is_help=True,
+)
+app.add_typer(cache_app, name="cache")
+
+_DEFAULT_MODELS: dict[str, str] = {
+    "openai": "gpt-4o-mini",
+    "ollama": "llama3.2",
+    "anthropic": "claude-3-5-haiku-latest",
+    "gemini": "gemini-2.5-flash",
+}
+
+
+def _format_bytes(num_bytes: int) -> str:
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.1f} KB"
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
 
 
 def _version_callback(value: bool) -> None:
@@ -177,3 +198,153 @@ def run_command(
         write_github_summary(all_results, github_summary, append=should_append)
 
     raise typer.Exit(code=1 if any_failed else 0)
+
+
+@app.command("init")
+def init_command(
+    directory: Path = typer.Argument(  # noqa: B008
+        Path("."),
+        help="Target directory where starter eval files will be created.",
+    ),
+    provider: str = typer.Option(
+        "openai",
+        "--provider",
+        help="Default provider for the starter suite (openai, ollama, anthropic, gemini).",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        help="Default model name for the starter suite.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Overwrite starter files if they already exist.",
+    ),
+) -> None:
+    """Scaffold a starter evals/, prompts/, and schemas/ setup in a repository."""
+    err_console = Console(stderr=True)
+    out_console = Console()
+
+    normalized_provider = provider.lower().strip()
+    if normalized_provider not in _DEFAULT_MODELS:
+        allowed = ", ".join(sorted(_DEFAULT_MODELS))
+        err_console.print(
+            f"Error: unsupported provider '{provider}'. Choose one of: {allowed}.",
+            markup=False,
+        )
+        raise typer.Exit(code=2)
+
+    chosen_model = model or _DEFAULT_MODELS[normalized_provider]
+
+    suite_path = directory / "evals" / "sample_suite.yaml"
+    prompt_path = directory / "prompts" / "system.md"
+    schema_path = directory / "schemas" / "output.json"
+    targets = [suite_path, prompt_path, schema_path]
+
+    existing = [path for path in targets if path.exists()]
+    if existing and not force:
+        joined = ", ".join(str(p) for p in existing)
+        err_console.print(
+            f"Refusing to overwrite existing file(s): {joined}. Re-run with --force to replace.",
+            markup=False,
+        )
+        raise typer.Exit(code=2)
+
+    prompt_content = (
+        "You are a concise customer support classifier.\n"
+        "Respond ONLY with a valid JSON object matching the required schema.\n"
+        "Do not wrap the JSON in markdown code fences.\n"
+        "Allowed intents: billing_refund, technical_support, general_inquiry, flagged_abuse.\n"
+    )
+    schema_content = (
+        "{\n"
+        '  "$schema": "https://json-schema.org/draft/2020-12/schema",\n'
+        '  "type": "object",\n'
+        '  "required": ["intent", "summary"],\n'
+        '  "properties": {\n'
+        '    "intent": {\n'
+        '      "type": "string",\n'
+        '      "enum": ["billing_refund", "technical_support", '
+        '"general_inquiry", "flagged_abuse"]\n'
+        "    },\n"
+        '    "summary": { "type": "string", "minLength": 1 }\n'
+        "  },\n"
+        '  "additionalProperties": false\n'
+        "}\n"
+    )
+    suite_content = (
+        'name: "Sample Support Triage Suite"\n'
+        f'provider: "{normalized_provider}"\n'
+        f'model: "{chosen_model}"\n'
+        "temperature: 0.0\n"
+        'system_prompt_file: "../prompts/system.md"\n'
+        "\n"
+        "cases:\n"
+        '  - id: "refund_request"\n'
+        '    input: "I was charged twice for order #1234. Please refund one charge."\n'
+        "    assert:\n"
+        '      - type: "json_schema"\n'
+        '        schema_file: "../schemas/output.json"\n'
+        '      - type: "json_path"\n'
+        '        path: "$.intent"\n'
+        '        equals: "billing_refund"\n'
+        '      - type: "max_tokens"\n'
+        "        limit: 250\n"
+    )
+
+    for path, content in (
+        (prompt_path, prompt_content),
+        (schema_path, schema_content),
+        (suite_path, suite_content),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8", newline="\n")
+        out_console.print(f"Created {path}", markup=False)
+
+    out_console.print(f"\nNext step: benchpress run {suite_path}", style="bold", markup=False)
+
+
+@cache_app.command("stats")
+def cache_stats_command(
+    state_dir: Path = typer.Option(  # noqa: B008
+        Path(".benchpress"),
+        "--state-dir",
+        help="Directory for Benchpress local cache and baselines.",
+    ),
+) -> None:
+    """Display local SQLite cache size, entry count, and per-model breakdown."""
+    out_console = Console()
+    stats = get_cache_stats(state_dir / "cache.db")
+    if not stats.exists:
+        out_console.print(f"No cache database found at {stats.db_path}.", markup=False)
+        out_console.print("Entries: 0 | Size: 0 B", markup=False)
+        return
+
+    out_console.print(f"Cache: {stats.db_path}", style="bold", markup=False)
+    out_console.print(
+        f"Entries: {stats.entry_count} | Size: {_format_bytes(stats.size_bytes)}",
+        markup=False,
+    )
+    if stats.models:
+        out_console.print("By model:", markup=False)
+        for label, count in stats.models.items():
+            out_console.print(f"  {label}: {count}", markup=False)
+
+
+@cache_app.command("clear")
+def cache_clear_command(
+    state_dir: Path = typer.Option(  # noqa: B008
+        Path(".benchpress"),
+        "--state-dir",
+        help="Directory for Benchpress local cache and baselines.",
+    ),
+) -> None:
+    """Remove all entries from the local SQLite response cache."""
+    out_console = Console()
+    db_path = state_dir / "cache.db"
+    removed = clear_cache(db_path)
+    if not db_path.is_file():
+        out_console.print(f"No cache database found at {db_path}. Nothing cleared.", markup=False)
+        return
+    out_console.print(f"Cleared {removed} cached response(s) from {db_path}.", markup=False)

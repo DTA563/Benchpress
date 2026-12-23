@@ -9,7 +9,46 @@ import sqlite3
 import time
 from pathlib import Path
 
+from pydantic import BaseModel, Field
+
 from benchpress.schema import ProviderRequest, ProviderResponse
+
+
+class CacheStats(BaseModel):
+    """Summary statistics describing a local Benchpress SQLite cache database."""
+
+    db_path: Path
+    exists: bool
+    entry_count: int = 0
+    size_bytes: int = 0
+    models: dict[str, int] = Field(default_factory=dict)
+
+
+def _sqlite_size_bytes(db_path: Path) -> int:
+    total = 0
+    for suffix in ("", "-wal", "-shm"):
+        candidate = Path(f"{db_path}{suffix}")
+        if candidate.is_file():
+            total += candidate.stat().st_size
+    return total
+
+
+def get_cache_stats(db_path: Path) -> CacheStats:
+    """Inspect a cache database without creating an empty file when missing."""
+    path = Path(db_path)
+    if not path.is_file():
+        return CacheStats(db_path=path, exists=False)
+    with SQLiteCache(path) as cache:
+        return cache.stats()
+
+
+def clear_cache(db_path: Path) -> int:
+    """Remove all cached entries without creating an empty database when missing."""
+    path = Path(db_path)
+    if not path.is_file():
+        return 0
+    with SQLiteCache(path) as cache:
+        return cache.clear()
 
 
 def compute_cache_key(request: ProviderRequest) -> str:
@@ -100,6 +139,31 @@ class SQLiteCache:
         """Async-safe cache write guarded by an asyncio lock."""
         async with self._lock:
             self.set(cache_key, response, provider=provider, model=model)
+
+    def stats(self) -> CacheStats:
+        """Return entry count, disk usage, and per-model breakdown for this cache."""
+        total_row = self._conn.execute("SELECT COUNT(*) FROM responses").fetchone()
+        entry_count = int(total_row[0]) if total_row is not None else 0
+        model_rows = self._conn.execute(
+            "SELECT provider, model, COUNT(*) FROM responses GROUP BY provider, model "
+            "ORDER BY provider, model"
+        ).fetchall()
+        models = {f"{provider}/{model}": int(count) for provider, model, count in model_rows}
+        return CacheStats(
+            db_path=self.db_path,
+            exists=True,
+            entry_count=entry_count,
+            size_bytes=_sqlite_size_bytes(self.db_path),
+            models=models,
+        )
+
+    def clear(self) -> int:
+        """Delete all cached responses, compact the file, and return rows removed."""
+        cursor = self._conn.execute("DELETE FROM responses")
+        removed = max(0, int(cursor.rowcount or 0))
+        self._conn.commit()
+        self._conn.execute("VACUUM")
+        return removed
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""

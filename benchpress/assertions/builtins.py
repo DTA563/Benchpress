@@ -366,3 +366,35 @@ def eval_max_latency_ms(
         expected=f"<= {limit:.0f}ms",
         actual=f"{actual:.0f}ms",
     )
+
+
+def eval_max_cost_usd(
+    spec: AssertionSpec, response: ProviderResponse, suite_dir: Path
+) -> AssertionResult:
+    """Assert that estimated request cost stays within the configured USD budget."""
+    del suite_dir
+    limit = float(spec.limit or 0.0)
+    actual = response.estimated_cost_usd
+    if actual is None:
+        return AssertionResult(
+            assertion_type="max_cost_usd",
+            passed=False,
+            message="Estimated cost unavailable for this model; cannot verify max_cost_usd.",
+            expected=f"<= ${limit:.6f}",
+            actual="unknown",
+        )
+    if actual <= limit:
+        return AssertionResult(
+            assertion_type="max_cost_usd",
+            passed=True,
+            message=f"Estimated cost ${actual:.6f} <= ${limit:.6f}.",
+            expected=f"<= ${limit:.6f}",
+            actual=f"${actual:.6f}",
+        )
+    return AssertionResult(
+        assertion_type="max_cost_usd",
+        passed=False,
+        message="Cost budget exceeded",
+        expected=f"<= ${limit:.6f}",
+        actual=f"${actual:.6f}",
+    )
