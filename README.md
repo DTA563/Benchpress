@@ -4,15 +4,18 @@ Local-first CLI regression runner for AI prompts, system instructions, JSON sche
 
 Catch output drift, broken JSON schemas, and token-cost creep right in Git without paid SaaS dashboards or telemetry.
 
-## Features (v0.3)
+New to Benchpress? Read the plain-English [Walkthrough Guide](walkthrough.md).
 
+## Features (v0.4)
+
+- **One-command setup:** Scaffold `evals/`, `prompts/`, and `schemas/` starter files with `benchpress init`.
 - **Git-tracked suites:** Define prompt regression tests in clean YAML or TOML files next to your code.
-- **Zero-cost offline mode:** Responses are stored in a local content-addressed SQLite cache (`.benchpress/cache.db`) keyed by `SHA256(provider, base_url, model, temperature, system_prompt, input, tools, max_tokens)`. Edit one character in a system prompt file and the cache invalidates automatically.
+- **Zero-cost offline mode:** Responses are stored in a local content-addressed SQLite cache (`.benchpress/cache.db`) keyed by `SHA256(provider, base_url, model, temperature, system_prompt, input, tools, max_tokens)`. Edit one character in a system prompt file and the cache invalidates automatically. Inspect or clear it with `benchpress cache stats` and `benchpress cache clear`.
 - **Golden baselines and diffing:** Save deterministic baseline JSON files under `.benchpress/baselines/` with `--update-baseline`, then flag regressions, token deltas, and unified output diffs with `--diff` (supports per-model baselines for matrix suites).
 - **Async concurrency:** Run cases and matrix models in parallel with `--jobs N`.
 - **Multi-provider support:** Native providers for `openai`, `ollama`, `openai_compatible`, `anthropic`, and `gemini`.
 - **Multi-model matrix testing:** Compare multiple models side-by-side with `models: [...]` and get a Rich comparison table showing pass rate, average latency, total tokens, estimated cost, and cache hits.
-- **9 assertions (8 deterministic + optional LLM judge):** `json_schema`, `json_path`, `regex`, `contains`, `not_contains`, `max_tokens`, `max_latency_ms`, `tool_called`, and cached `llm_judge`.
+- **11 assertions (deterministic, custom Python plugins, and optional LLM judge):** `json_schema`, `json_path`, `regex`, `contains`, `not_contains`, `max_tokens`, `max_latency_ms`, `max_cost_usd`, `tool_called`, `python`, and cached `llm_judge`.
 - **GitHub Actions summaries:** Export a clean Markdown summary table with `--github-summary <path>` (appends automatically when pointing at `GITHUB_STEP_SUMMARY`).
 - **Strict JSON parsing:** `json_schema` and `json_path` validate raw model output by default so accidental markdown code fences get caught. Opt in with `strip_markdown_fences: true` if desired.
 - **Zero telemetry:** Prompts and metrics never leave your machine except to your configured model endpoint.
@@ -37,6 +40,9 @@ python -m venv .venv
 ## Quickstart
 
 ```bash
+# Scaffold starter evals/, prompts/, and schemas/ in any repo
+benchpress init --provider openai
+
 # Run all suites under ./evals/
 benchpress run
 
@@ -46,6 +52,10 @@ benchpress run examples/evals/support_agent.yaml
 
 # Run strictly offline using cached responses (zero API calls)
 benchpress run examples/evals/support_agent.yaml --cached
+
+# Inspect or clear the local SQLite response cache
+benchpress cache stats
+benchpress cache clear
 
 # Bypass the cache completely or adjust concurrency
 benchpress run examples/evals/support_agent.yaml --no-cache --jobs 3
@@ -102,8 +112,9 @@ Set the matching API key environment variable (or override `api_key_env` / `base
 - `json_path`: Query JSON output with `path` and assert `equals`, `contains`, `not_contains`, `exists`, or `regex`.
 - `regex`: Match output text against a `pattern` with optional `flags`.
 - `contains` / `not_contains`: Substring checks against output text.
-- `max_tokens` / `max_latency_ms`: Enforce token and latency budgets with `limit`.
+- `max_tokens` / `max_latency_ms` / `max_cost_usd`: Enforce token, latency, and estimated USD cost budgets with `limit`.
 - `tool_called`: Verify a tool `name` was (or was not) called, with optional `called`, `arguments`, `arguments_subset`, `min_calls`, and `max_calls`.
+- `python`: Run a custom Python check specified as `file: "path/to/checks.py:func_name"` with optional `params`. Return `bool`, `(bool, str)`, or `AssertionResult`.
 - `llm_judge`: Optional rubric evaluation using a JSON verdict (`{"pass": bool, "reason": str}`), with optional `provider`/`model` override and automatic SQLite caching for offline `--cached` runs.
 
 ## Development & Testing
@@ -120,3 +131,4 @@ ruff check benchpress tests
 - **v0.1 (MVP - Done):** YAML/TOML suite runner, OpenAI-compatible + Ollama provider, 7 deterministic assertions, SQLite response cache, Rich terminal output.
 - **v0.2 (Done):** Native Anthropic and Gemini providers, Git-tracked golden baselines (`--diff`, `--update-baseline`), `tool_called` assertion, GitHub Actions Markdown summary export (`--github-summary`).
 - **v0.3 (Done):** Optional cached LLM-as-a-judge rubric assertion (`llm_judge`) and multi-model matrix testing (`models: [...]`) with side-by-side comparison table and per-model baselines.
+- **v0.4 (Done):** `benchpress init` scaffolding, custom `python` assertion plugins, `max_cost_usd` assertion, `benchpress cache stats` / `clear`, MIT `LICENSE`, PyPI Trusted Publishing workflow, and plain-English [walkthrough.md](walkthrough.md).
