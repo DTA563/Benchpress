@@ -16,6 +16,7 @@ AssertionType = Literal[
     "max_tokens",
     "max_latency_ms",
     "tool_called",
+    "llm_judge",
 ]
 
 
@@ -82,6 +83,12 @@ class AssertionSpec(BaseModel):
     arguments_subset: dict[str, Any] | None = None
     min_calls: int | None = None
     max_calls: int | None = None
+    rubric: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    base_url: str | None = None
+    api_key_env: str | None = None
+    temperature: float | None = None
 
     @model_validator(mode="after")
     def _validate_by_type(self) -> AssertionSpec:
@@ -115,6 +122,10 @@ class AssertionSpec(BaseModel):
         elif self.type == "tool_called":
             if not self.name or not self.name.strip():
                 raise ValueError("tool_called assertion requires a non-empty 'name'.")
+            if not self.called and self.min_calls is not None and self.min_calls > 0:
+                raise ValueError(
+                    "tool_called assertion cannot require min_calls > 0 when called=False."
+                )
             if self.min_calls is not None and self.min_calls < 0:
                 raise ValueError("tool_called assertion 'min_calls' must be >= 0.")
             if self.max_calls is not None and self.max_calls < 0:
@@ -127,6 +138,8 @@ class AssertionSpec(BaseModel):
                 raise ValueError(
                     "tool_called assertion requires 'min_calls' <= 'max_calls'."
                 )
+        elif self.type == "llm_judge" and (not self.rubric or not self.rubric.strip()):
+            raise ValueError("llm_judge assertion requires a non-empty 'rubric'.")
         return self
 
 
@@ -154,14 +167,29 @@ class TestCaseSpec(BaseModel):
         return self
 
 
+class ModelTarget(BaseModel):
+    """Single provider/model target for matrix suite execution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str | None = None
+    model: str
+    temperature: float | None = None
+    max_tokens: int | None = None
+    base_url: str | None = None
+    api_key_env: str | None = None
+    label: str | None = None
+
+
 class SuiteSpec(BaseModel):
     """Top-level suite configuration parsed from YAML or TOML."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     name: str
-    provider: str
-    model: str
+    provider: str | None = None
+    model: str | None = None
+    models: list[ModelTarget] | None = None
     temperature: float = 0.0
     max_tokens: int | None = None
     base_url: str | None = None
@@ -175,6 +203,24 @@ class SuiteSpec(BaseModel):
 
     @model_validator(mode="after")
     def _validate_suite(self) -> SuiteSpec:
+        if self.models is not None:
+            if not self.models:
+                raise ValueError("Suite 'models' matrix must contain at least one target.")
+            for target in self.models:
+                if not target.model.strip():
+                    raise ValueError("Each matrix target in 'models' requires a non-empty 'model'.")
+                resolved_provider = target.provider or self.provider
+                if not resolved_provider or not resolved_provider.strip():
+                    raise ValueError(
+                        f"Matrix target '{target.model}' requires a 'provider' "
+                        "(on the target or at suite level)."
+                    )
+        else:
+            if not self.provider or not self.provider.strip():
+                raise ValueError("Suite requires 'provider' (or a non-empty 'models' list).")
+            if not self.model or not self.model.strip():
+                raise ValueError("Suite requires 'model' (or a non-empty 'models' list).")
+
         if not self.cases:
             raise ValueError("Suite must define at least one test case in 'cases'.")
         if self.system_prompt is not None and self.system_prompt_file is not None:
@@ -187,6 +233,51 @@ class SuiteSpec(BaseModel):
                 raise ValueError(f"Duplicate test case id '{case.id}' in suite '{self.name}'.")
             seen.add(case.id)
         return self
+
+    def resolved_targets(self) -> list[ModelTarget]:
+        """Return normalized provider/model targets from matrix config or single-model fields."""
+        if self.models is not None:
+            targets: list[ModelTarget] = []
+            for target in self.models:
+                provider = target.provider or self.provider or ""
+                targets.append(
+                    ModelTarget(
+                        provider=provider,
+                        model=target.model,
+                        temperature=(
+                            target.temperature
+                            if target.temperature is not None
+                            else self.temperature
+                        ),
+                        max_tokens=(
+                            target.max_tokens
+                            if target.max_tokens is not None
+                            else self.max_tokens
+                        ),
+                        base_url=target.base_url if target.base_url is not None else self.base_url,
+                        api_key_env=(
+                            target.api_key_env
+                            if target.api_key_env is not None
+                            else self.api_key_env
+                        ),
+                        label=target.label or f"{provider}/{target.model}",
+                    )
+                )
+            return targets
+
+        provider = self.provider or ""
+        model = self.model or ""
+        return [
+            ModelTarget(
+                provider=provider,
+                model=model,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                base_url=self.base_url,
+                api_key_env=self.api_key_env,
+                label=f"{provider}/{model}",
+            )
+        ]
 
 
 class LoadedSuite(BaseModel):
@@ -278,3 +369,20 @@ class SuiteResult(BaseModel):
     @property
     def all_passed(self) -> bool:
         return all(case.passed for case in self.cases)
+
+    @property
+    def pass_rate(self) -> float:
+        if not self.cases:
+            return 0.0
+        return self.passed_count / len(self.cases)
+
+    @property
+    def avg_latency_ms(self) -> float:
+        latencies = [
+            case.response.latency_ms
+            for case in self.cases
+            if case.response is not None
+        ]
+        if not latencies:
+            return 0.0
+        return sum(latencies) / len(latencies)
