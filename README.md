@@ -4,13 +4,15 @@ Local-first CLI regression runner for AI prompts, system instructions, JSON sche
 
 Catch output drift, broken JSON schemas, and token-cost creep right in Git without paid SaaS dashboards or telemetry.
 
-## Features (v0.1 MVP)
+## Features (v0.2)
 
 - **Git-tracked suites:** Define prompt regression tests in clean YAML or TOML files next to your code.
 - **Zero-cost offline mode:** Responses are stored in a local content-addressed SQLite cache (`.benchpress/cache.db`) keyed by `SHA256(provider, base_url, model, temperature, system_prompt, input, tools, max_tokens)`. Edit one character in a system prompt file and the cache invalidates automatically.
+- **Golden baselines and diffing:** Save deterministic baseline JSON files under `.benchpress/baselines/` with `--update-baseline`, then flag regressions, token deltas, and unified output diffs with `--diff`.
 - **Async concurrency:** Run cases in parallel with `--jobs N`.
-- **OpenAI-compatible & Ollama support:** Works with OpenAI, local Ollama, and any custom OpenAI-compatible `/chat/completions` endpoint.
-- **7 deterministic assertions:** `json_schema`, `json_path`, `regex`, `contains`, `not_contains`, `max_tokens`, and `max_latency_ms`.
+- **Multi-provider support:** Native providers for `openai`, `ollama`, `openai_compatible`, `anthropic`, and `gemini`.
+- **8 deterministic assertions:** `json_schema`, `json_path`, `regex`, `contains`, `not_contains`, `max_tokens`, `max_latency_ms`, and `tool_called`.
+- **GitHub Actions summaries:** Export a clean Markdown summary table with `--github-summary <path>` (appends automatically when pointing at `GITHUB_STEP_SUMMARY`).
 - **Strict JSON parsing:** `json_schema` and `json_path` validate raw model output by default so accidental markdown code fences get caught. Opt in with `strip_markdown_fences: true` if desired.
 - **Zero telemetry:** Prompts and metrics never leave your machine except to your configured model endpoint.
 
@@ -46,6 +48,13 @@ benchpress run examples/evals/support_agent.yaml --cached
 
 # Bypass the cache completely or adjust concurrency
 benchpress run examples/evals/support_agent.yaml --no-cache --jobs 3
+
+# Save and compare against Git-tracked golden baselines
+benchpress run examples/evals/support_agent.yaml --update-baseline
+benchpress run examples/evals/support_agent.yaml --diff
+
+# Write a GitHub Actions job summary report
+benchpress run examples/evals/support_agent.yaml --github-summary "$GITHUB_STEP_SUMMARY"
 ```
 
 ## Example Suite
@@ -74,6 +83,24 @@ cases:
         value: "as an AI language model"
 ```
 
+## Providers
+
+Set the matching API key environment variable (or override `api_key_env` / `base_url` in the suite):
+
+- `openai`, `openai_compatible`: `OPENAI_API_KEY`
+- `ollama`: no API key required (defaults to `http://localhost:11434`)
+- `anthropic`: `ANTHROPIC_API_KEY`
+- `gemini`: `GEMINI_API_KEY` or `GOOGLE_API_KEY`
+
+## Assertions
+
+- `json_schema`: Validate output JSON against an inline `schema` or `schema_file`.
+- `json_path`: Query JSON output with `path` and assert `equals`, `contains`, `not_contains`, `exists`, or `regex`.
+- `regex`: Match output text against a `pattern` with optional `flags`.
+- `contains` / `not_contains`: Substring checks against output text.
+- `max_tokens` / `max_latency_ms`: Enforce token and latency budgets with `limit`.
+- `tool_called`: Verify a tool `name` was (or was not) called, with optional `called`, `arguments`, `arguments_subset`, `min_calls`, and `max_calls`.
+
 ## Development & Testing
 
 All unit tests run offline with mocked HTTP calls (`respx`):
@@ -86,5 +113,5 @@ ruff check benchpress tests
 ## Roadmap
 
 - **v0.1 (MVP - Done):** YAML/TOML suite runner, OpenAI-compatible + Ollama provider, 7 deterministic assertions, SQLite response cache, Rich terminal output.
-- **v0.2 (Next):** Native Anthropic and Gemini providers, Git-tracked golden baselines (`--diff`, `--update-baseline`), `tool_called` assertion, GitHub Actions Markdown summary export.
+- **v0.2 (Done):** Native Anthropic and Gemini providers, Git-tracked golden baselines (`--diff`, `--update-baseline`), `tool_called` assertion, GitHub Actions Markdown summary export (`--github-summary`).
 - **v0.3 (Planned):** Optional LLM-as-a-judge rubric assertion and multi-model matrix testing.
