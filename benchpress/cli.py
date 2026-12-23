@@ -40,7 +40,7 @@ _DEFAULT_MODELS: dict[str, str] = {
     "openai": "gpt-4o-mini",
     "ollama": "llama3.2",
     "anthropic": "claude-3-5-haiku-latest",
-    "gemini": "gemini-2.5-flash",
+    "gemini": "gemini-3.5-flash-lite",
 }
 
 

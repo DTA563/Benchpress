@@ -44,7 +44,7 @@ Open your terminal inside any project folder and run the Benchpress **init** (sh
 - **openai** (OpenAI, defaults to the gpt-4o-mini model)
 - **ollama** (Ollama, a free program that runs models locally on your own computer, defaults to llama3.2 and needs no secret key)
 - **anthropic** (Anthropic, defaults to the claude-3-5-haiku-latest model)
-- **gemini** (Google Gemini, defaults to the gemini-2.5-flash model)
+- **gemini** (Google Gemini, defaults to the gemini-3.5-flash-lite model)
 
 Benchpress automatically creates three starter files for you: a sample test suite file inside an **evals** (short for evaluations, meaning tests) folder, a system prompt file inside a **prompts** folder, and a structure rules file inside a **schemas** folder. If those files already exist, Benchpress refuses to overwrite them unless you explicitly pass the force option.
 
