@@ -28,3 +28,6 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local planning spec (kept locally, excluded from Git)
+benchpress_local_first_prompt_agent_regression_runner_spec.md
