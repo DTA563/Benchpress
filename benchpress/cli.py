@@ -17,6 +17,7 @@ from benchpress.baseline import (
     save_baseline,
 )
 from benchpress.cache import clear_cache, get_cache_stats
+from benchpress.env import load_dotenv
 from benchpress.loader import SuiteLoadError, discover_suite_files, load_suite
 from benchpress.providers.base import ProviderError
 from benchpress.reporters.github import write_github_summary
@@ -119,6 +120,7 @@ def run_command(
     """Run one or more prompt regression test suites."""
     err_console = Console(stderr=True)
     out_console = Console()
+    load_dotenv()
 
     if cached and no_cache:
         err_console.print("Error: --cached and --no-cache cannot be used together.", markup=False)
