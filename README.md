@@ -22,12 +22,18 @@ New to Benchpress? Read the plain-English [Walkthrough Guide](walkthrough.md).
 
 ## Installation
 
+With `pip`:
+
+```bash
+pip install benchpress-ai
+```
+
 With `uv`:
 
 ```bash
-uv tool install benchpress
+uv tool install benchpress-ai
 # or run directly:
-uvx benchpress run
+uvx benchpress-ai run
 ```
 
 From source:
