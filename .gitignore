@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+
+# Testing & linting
+.pytest_cache/
+.ruff_cache/
+
+# Environment
+.env
+.env.*
+
+# Benchpress local cache (keep .benchpress/baselines/ tracked in Git)
+.benchpress/cache.db
+.benchpress/cache.db-wal
+.benchpress/cache.db-shm
+.benchpress/cache.db-journal
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
