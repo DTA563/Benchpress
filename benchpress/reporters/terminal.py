@@ -8,7 +8,7 @@ from typing import Any
 from rich.console import Console
 
 from benchpress import __version__
-from benchpress.schema import AssertionResult, SuiteResult
+from benchpress.schema import AssertionResult, CaseBaselineDelta, SuiteResult
 
 
 def _supports_utf8(console: Console) -> bool:
@@ -24,11 +24,29 @@ def _format_value(value: Any) -> str:
     return str(value)
 
 
-def _format_baseline_tag(token_delta: int | None) -> str:
-    if token_delta is None or token_delta == 0:
+def _format_baseline_tag(delta: CaseBaselineDelta) -> str:
+    tags: list[str] = []
+    if delta.regression:
+        tags.append("[REGRESSION]")
+    if delta.token_delta is not None and delta.token_delta != 0:
+        sign = "+" if delta.token_delta > 0 else ""
+        tags.append(f"[{sign}{delta.token_delta} tok vs baseline]")
+    if not tags:
         return ""
-    sign = "+" if token_delta > 0 else ""
-    return f"  [{sign}{token_delta} tok vs baseline]"
+    return "  " + " ".join(tags)
+
+
+def _render_diff_lines(console: Console, diff_text: str) -> None:
+    for line in diff_text.splitlines():
+        if line.startswith(("+++", "---", "@@")):
+            style = "dim"
+        elif line.startswith("+"):
+            style = "green"
+        elif line.startswith("-"):
+            style = "red"
+        else:
+            style = "dim"
+        console.print(f"         {line}", style=style, markup=False)
 
 
 def _render_assertion_failure(
@@ -54,7 +72,12 @@ def _render_assertion_failure(
         console.print(f"            {result.message}", markup=False)
 
 
-def render_suite_result(result: SuiteResult, console: Console | None = None) -> None:
+def render_suite_result(
+    result: SuiteResult,
+    console: Console | None = None,
+    *,
+    show_diff: bool = False,
+) -> None:
     """Print a concise, CI-readable Rich summary for a completed suite run."""
     active_console = console if console is not None else Console()
     utf8 = _supports_utf8(active_console)
@@ -86,7 +109,7 @@ def render_suite_result(result: SuiteResult, console: Console | None = None) -> 
                 metrics += " [cached]"
         baseline_tag = ""
         if case.baseline_delta is not None:
-            baseline_tag = _format_baseline_tag(case.baseline_delta.token_delta)
+            baseline_tag = _format_baseline_tag(case.baseline_delta)
 
         if case.passed:
             active_console.print(
@@ -105,6 +128,13 @@ def render_suite_result(result: SuiteResult, console: Console | None = None) -> 
             for assertion in case.assertions:
                 if not assertion.passed:
                     _render_assertion_failure(active_console, assertion, branch)
+
+        if (
+            show_diff
+            and case.baseline_delta is not None
+            and case.baseline_delta.diff_text
+        ):
+            _render_diff_lines(active_console, case.baseline_delta.diff_text)
 
     active_console.print(divider, style="dim", markup=False)
 

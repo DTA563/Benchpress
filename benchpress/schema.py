@@ -15,6 +15,7 @@ AssertionType = Literal[
     "not_contains",
     "max_tokens",
     "max_latency_ms",
+    "tool_called",
 ]
 
 
@@ -75,6 +76,12 @@ class AssertionSpec(BaseModel):
     case_sensitive: bool = True
     limit: float | None = None
     strip_markdown_fences: bool = False
+    name: str | None = None
+    called: bool = True
+    arguments: dict[str, Any] | None = None
+    arguments_subset: dict[str, Any] | None = None
+    min_calls: int | None = None
+    max_calls: int | None = None
 
     @model_validator(mode="after")
     def _validate_by_type(self) -> AssertionSpec:
@@ -105,6 +112,21 @@ class AssertionSpec(BaseModel):
                 raise ValueError(f"{self.type} assertion requires 'limit'.")
             if self.limit < 0:
                 raise ValueError(f"{self.type} assertion 'limit' must be >= 0.")
+        elif self.type == "tool_called":
+            if not self.name or not self.name.strip():
+                raise ValueError("tool_called assertion requires a non-empty 'name'.")
+            if self.min_calls is not None and self.min_calls < 0:
+                raise ValueError("tool_called assertion 'min_calls' must be >= 0.")
+            if self.max_calls is not None and self.max_calls < 0:
+                raise ValueError("tool_called assertion 'max_calls' must be >= 0.")
+            if (
+                self.min_calls is not None
+                and self.max_calls is not None
+                and self.min_calls > self.max_calls
+            ):
+                raise ValueError(
+                    "tool_called assertion requires 'min_calls' <= 'max_calls'."
+                )
         return self
 
 

@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import typer
 from rich.console import Console
 
 from benchpress import __version__
+from benchpress.baseline import (
+    apply_baseline_diff,
+    baseline_path_for,
+    load_baseline,
+    save_baseline,
+)
 from benchpress.loader import SuiteLoadError, discover_suite_files, load_suite
 from benchpress.providers.base import ProviderError
+from benchpress.reporters.github import write_github_summary
 from benchpress.reporters.terminal import render_suite_result
 from benchpress.runner import RunOptions, run_suite
+from benchpress.schema import SuiteResult
 
 app = typer.Typer(
     name="benchpress",
@@ -70,6 +79,21 @@ def run_command(
         "--state-dir",
         help="Directory for Benchpress local cache and baselines.",
     ),
+    diff: bool = typer.Option(
+        False,
+        "--diff",
+        help="Compare results against saved golden baselines and print unified diffs.",
+    ),
+    update_baseline: bool = typer.Option(
+        False,
+        "--update-baseline",
+        help="Save current suite results as the Git-tracked golden baseline.",
+    ),
+    github_summary: Path | None = typer.Option(  # noqa: B008
+        None,
+        "--github-summary",
+        help="Write a GitHub-Flavored Markdown summary report to this path.",
+    ),
 ) -> None:
     """Run one or more prompt regression test suites."""
     err_console = Console(stderr=True)
@@ -94,6 +118,7 @@ def run_command(
     )
 
     any_failed = False
+    all_results: list[SuiteResult] = []
     for index, loaded in enumerate(loaded_suites):
         if index > 0:
             out_console.print()
@@ -103,8 +128,37 @@ def run_command(
             err_console.print(f"Provider error: {exc}", markup=False)
             raise typer.Exit(code=2) from exc
 
-        render_suite_result(result, console=out_console)
+        if diff:
+            baseline = load_baseline(state_dir, result)
+            if baseline is not None:
+                result = apply_baseline_diff(result, baseline)
+            else:
+                expected_path = baseline_path_for(state_dir, result)
+                out_console.print(
+                    f"No baseline found at {expected_path}; skipping diff.",
+                    style="dim",
+                    markup=False,
+                )
+
+        render_suite_result(result, console=out_console, show_diff=diff)
+
+        if update_baseline:
+            saved_path = save_baseline(state_dir, result)
+            out_console.print(
+                f"Saved baseline: {saved_path}",
+                style="dim",
+                markup=False,
+            )
+
+        all_results.append(result)
         if not result.all_passed:
             any_failed = True
+
+    if github_summary is not None:
+        env_summary = os.getenv("GITHUB_STEP_SUMMARY")
+        should_append = bool(
+            env_summary and github_summary.resolve() == Path(env_summary).resolve()
+        )
+        write_github_summary(all_results, github_summary, append=should_append)
 
     raise typer.Exit(code=1 if any_failed else 0)

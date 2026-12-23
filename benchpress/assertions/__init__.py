@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from benchpress.assertions import builtins
+from benchpress.assertions.tool_called import eval_tool_called
 from benchpress.schema import AssertionResult, AssertionSpec, ProviderResponse
 
 AssertionEvaluator = Callable[[AssertionSpec, ProviderResponse, Path], AssertionResult]
@@ -18,6 +19,7 @@ ASSERTION_REGISTRY: dict[str, AssertionEvaluator] = {
     "not_contains": builtins.eval_not_contains,
     "max_tokens": builtins.eval_max_tokens,
     "max_latency_ms": builtins.eval_max_latency_ms,
+    "tool_called": eval_tool_called,
 }
 
 
