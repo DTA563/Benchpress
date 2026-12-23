@@ -19,8 +19,8 @@ from benchpress.baseline import (
 from benchpress.loader import SuiteLoadError, discover_suite_files, load_suite
 from benchpress.providers.base import ProviderError
 from benchpress.reporters.github import write_github_summary
-from benchpress.reporters.terminal import render_suite_result
-from benchpress.runner import RunOptions, run_suite
+from benchpress.reporters.terminal import render_matrix_comparison, render_suite_result
+from benchpress.runner import RunOptions, run_suite, run_suite_matrix
 from benchpress.schema import SuiteResult
 
 app = typer.Typer(
@@ -122,37 +122,52 @@ def run_command(
     for index, loaded in enumerate(loaded_suites):
         if index > 0:
             out_console.print()
+
+        is_matrix = loaded.spec.models is not None
         try:
-            result = asyncio.run(run_suite(loaded, options))
+            if is_matrix:
+                suite_results = asyncio.run(run_suite_matrix(loaded, options))
+            else:
+                suite_results = [asyncio.run(run_suite(loaded, options))]
         except ProviderError as exc:
             err_console.print(f"Provider error: {exc}", markup=False)
             raise typer.Exit(code=2) from exc
 
-        if diff:
-            baseline = load_baseline(state_dir, result)
-            if baseline is not None:
-                result = apply_baseline_diff(result, baseline)
-            else:
-                expected_path = baseline_path_for(state_dir, result)
+        for sub_index, result in enumerate(suite_results):
+            if sub_index > 0:
+                out_console.print()
+            model_suffix = f"{result.provider}_{result.model}" if is_matrix else None
+
+            if diff:
+                baseline = load_baseline(state_dir, result, model_suffix=model_suffix)
+                if baseline is not None:
+                    result = apply_baseline_diff(result, baseline)
+                else:
+                    expected_path = baseline_path_for(
+                        state_dir, result, model_suffix=model_suffix
+                    )
+                    out_console.print(
+                        f"No baseline found at {expected_path}; skipping diff.",
+                        style="dim",
+                        markup=False,
+                    )
+
+            render_suite_result(result, console=out_console, show_diff=diff)
+
+            if update_baseline:
+                saved_path = save_baseline(state_dir, result, model_suffix=model_suffix)
                 out_console.print(
-                    f"No baseline found at {expected_path}; skipping diff.",
+                    f"Saved baseline: {saved_path}",
                     style="dim",
                     markup=False,
                 )
 
-        render_suite_result(result, console=out_console, show_diff=diff)
+            all_results.append(result)
+            if not result.all_passed:
+                any_failed = True
 
-        if update_baseline:
-            saved_path = save_baseline(state_dir, result)
-            out_console.print(
-                f"Saved baseline: {saved_path}",
-                style="dim",
-                markup=False,
-            )
-
-        all_results.append(result)
-        if not result.all_passed:
-            any_failed = True
+        if is_matrix:
+            render_matrix_comparison(suite_results, console=out_console)
 
     if github_summary is not None:
         env_summary = os.getenv("GITHUB_STEP_SUMMARY")

@@ -66,9 +66,18 @@ def suite_slug(source_path: Path, suite_name: str) -> str:
     return fallback or "suite"
 
 
-def baseline_path_for(state_dir: Path, result: SuiteResult) -> Path:
+def baseline_path_for(
+    state_dir: Path,
+    result: SuiteResult,
+    *,
+    model_suffix: str | None = None,
+) -> Path:
     """Return the canonical baseline JSON path for a suite result."""
     slug = suite_slug(result.source_path, result.suite_name)
+    if model_suffix:
+        suffix = _slugify(model_suffix)
+        if suffix:
+            slug = f"{slug}__{suffix}"
     return Path(state_dir) / "baselines" / f"{slug}.json"
 
 
@@ -117,9 +126,14 @@ def _case_to_entry(case: CaseResult) -> BaselineCaseEntry:
     )
 
 
-def save_baseline(state_dir: Path, result: SuiteResult) -> Path:
+def save_baseline(
+    state_dir: Path,
+    result: SuiteResult,
+    *,
+    model_suffix: str | None = None,
+) -> Path:
     """Write a suite result as a deterministic, Git-clean baseline JSON file."""
-    path = baseline_path_for(state_dir, result)
+    path = baseline_path_for(state_dir, result, model_suffix=model_suffix)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     sorted_cases = sorted(result.cases, key=lambda c: c.case_id)
@@ -139,9 +153,14 @@ def save_baseline(state_dir: Path, result: SuiteResult) -> Path:
     return path
 
 
-def load_baseline(state_dir: Path, result: SuiteResult) -> BaselineFile | None:
+def load_baseline(
+    state_dir: Path,
+    result: SuiteResult,
+    *,
+    model_suffix: str | None = None,
+) -> BaselineFile | None:
     """Load the saved baseline file for a suite result, or return None if missing."""
-    path = baseline_path_for(state_dir, result)
+    path = baseline_path_for(state_dir, result, model_suffix=model_suffix)
     if not path.exists():
         return None
     return BaselineFile.model_validate_json(path.read_text(encoding="utf-8"))

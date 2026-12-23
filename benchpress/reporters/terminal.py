@@ -6,6 +6,8 @@ import json
 from typing import Any
 
 from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
 from benchpress import __version__
 from benchpress.schema import AssertionResult, CaseBaselineDelta, SuiteResult
@@ -150,3 +152,40 @@ def render_suite_result(
         style="bold",
         markup=False,
     )
+
+
+def render_matrix_comparison(
+    results: list[SuiteResult],
+    console: Console | None = None,
+) -> None:
+    """Render a side-by-side Rich comparison table for a multi-model matrix run."""
+    if not results:
+        return
+
+    active_console = console if console is not None else Console()
+    suite_name = results[0].suite_name
+
+    table = Table(title=f"Matrix Comparison: {suite_name}", header_style="bold")
+    table.add_column("Model")
+    table.add_column("Pass Rate", justify="right")
+    table.add_column("Avg Latency", justify="right")
+    table.add_column("Total Tokens", justify="right")
+    table.add_column("Est. Cost", justify="right")
+    table.add_column("Cache Hits", justify="right")
+
+    for result in results:
+        total_cases = len(result.cases)
+        pass_pct = result.pass_rate * 100.0
+        pass_style = "green" if result.all_passed else "red"
+        cost_str = f"${result.total_cost_usd:.4f}" if result.total_cost_usd is not None else "-"
+        table.add_row(
+            Text(f"{result.provider}/{result.model}"),
+            Text(f"{result.passed_count}/{total_cases} ({pass_pct:.0f}%)", style=pass_style),
+            Text(f"{result.avg_latency_ms:.0f}ms"),
+            Text(str(result.total_tokens)),
+            Text(cost_str),
+            Text(f"{result.cache_hits}/{total_cases}"),
+        )
+
+    active_console.print()
+    active_console.print(table)
