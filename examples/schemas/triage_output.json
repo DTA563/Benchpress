@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["intent", "summary"],
+  "properties": {
+    "intent": {
+      "type": "string",
+      "enum": [
+        "billing_refund",
+        "technical_support",
+        "account_access",
+        "general_inquiry",
+        "flagged_abuse"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false
+}
