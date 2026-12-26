@@ -35,7 +35,7 @@ Follow these steps in order to run your first check.
 
 ### Step 1: Install Benchpress
 
-You need Python (a widely used programming language), version 3.11 or newer. Once Benchpress is published on the Python Package Index (PyPI, the official public directory for Python software), you can install it with pip (Python's built-in package installer) or run it directly with uv (a fast modern Python package and tool manager). Until you publish it to PyPI, you can install it directly from your local project folder using pip in editable mode alongside the development extras.
+You need Python (a widely used programming language), version 3.11 or newer. On the Python Package Index (PyPI, the official public directory for Python software), the package is named **benchpress-ai**, while the command you type in your terminal is **benchpress**. You can install it with pip (Python's built-in package installer) or run it directly with uv (a fast modern Python package and tool manager). Developers working on Benchpress itself can install it from their local project folder in editable mode alongside the development extras.
 
 ### Step 2: Create Starter Files
 
@@ -50,7 +50,7 @@ Benchpress automatically creates three starter files for you: a sample test suit
 
 ### Step 3: Set Your Secret Key
 
-If you are using a cloud AI provider rather than local Ollama, set your Application Programming Interface (API, the doorway two software programs use to talk to each other) key as an environment variable (env, a named setting stored temporarily in your operating system that keeps secret passwords out of your project files).
+If you are using a cloud AI provider rather than local Ollama, set your Application Programming Interface (API, the doorway two software programs use to talk to each other) key as an environment variable (env, a named setting stored temporarily in your operating system that keeps secret passwords out of your project files) or paste it into a local, Git-ignored dot-env file (a plain-text settings file named `.env` sitting in your project folder). Benchpress automatically loads non-empty keys from that local `.env` file whenever you run tests, while any key already set in your terminal window still takes priority. Never share or commit your `.env` file to Git.
 
 | Provider | Environment Variable Name | Notes |
 | --- | --- | --- |
@@ -169,6 +169,10 @@ Every time Benchpress finishes, it sends back a single number called an **exit c
 ### GitHub Actions Summary Tables
 
 When you run Benchpress inside GitHub Actions (GitHub's built-in automation service), pass the **github-summary** option pointing to your summary file path (such as GitHub's built-in step summary setting). Benchpress generates a neat Markdown report table showing pass-or-fail badges, token counts, latency, baseline changes, regression warnings, and failure details right inside your pull request page. When pointing at GitHub's step summary file, it appends cleanly so multiple steps can share the same report.
+
+### Machine-Readable Output for Scripts and AI Agents
+
+If a script or an Artificial Intelligence coding agent wants to read Benchpress results directly instead of reading styled terminal text, pass the **format json** option. Benchpress then prints one clean JavaScript Object Notation (JSON) summary containing every suite total, every pass-or-fail assertion, and every baseline change without decorative colors or tables.
 
 ---
 
