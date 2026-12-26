@@ -21,6 +21,7 @@ from benchpress.env import load_dotenv
 from benchpress.loader import SuiteLoadError, discover_suite_files, load_suite
 from benchpress.providers.base import ProviderError
 from benchpress.reporters.github import write_github_summary
+from benchpress.reporters.json_reporter import render_json_report
 from benchpress.reporters.terminal import render_matrix_comparison, render_suite_result
 from benchpress.runner import RunOptions, run_suite, run_suite_matrix
 from benchpress.schema import SuiteResult
@@ -116,11 +117,26 @@ def run_command(
         "--github-summary",
         help="Write a GitHub-Flavored Markdown summary report to this path.",
     ),
+    output_format: str = typer.Option(
+        "terminal",
+        "--format",
+        "-f",
+        help="Output format: terminal or json.",
+    ),
 ) -> None:
     """Run one or more prompt regression test suites."""
     err_console = Console(stderr=True)
     out_console = Console()
     load_dotenv()
+
+    fmt = output_format.lower().strip()
+    if fmt not in {"terminal", "json"}:
+        err_console.print(
+            f"Error: unsupported format '{output_format}'. Choose 'terminal' or 'json'.",
+            markup=False,
+        )
+        raise typer.Exit(code=2)
+    is_json = fmt == "json"
 
     if cached and no_cache:
         err_console.print("Error: --cached and --no-cache cannot be used together.", markup=False)
@@ -143,7 +159,7 @@ def run_command(
     any_failed = False
     all_results: list[SuiteResult] = []
     for index, loaded in enumerate(loaded_suites):
-        if index > 0:
+        if not is_json and index > 0:
             out_console.print()
 
         is_matrix = loaded.spec.models is not None
@@ -157,7 +173,7 @@ def run_command(
             raise typer.Exit(code=2) from exc
 
         for sub_index, result in enumerate(suite_results):
-            if sub_index > 0:
+            if not is_json and sub_index > 0:
                 out_console.print()
             model_suffix = f"{result.provider}_{result.model}" if is_matrix else None
 
@@ -165,7 +181,7 @@ def run_command(
                 baseline = load_baseline(state_dir, result, model_suffix=model_suffix)
                 if baseline is not None:
                     result = apply_baseline_diff(result, baseline)
-                else:
+                elif not is_json:
                     expected_path = baseline_path_for(
                         state_dir, result, model_suffix=model_suffix
                     )
@@ -175,21 +191,23 @@ def run_command(
                         markup=False,
                     )
 
-            render_suite_result(result, console=out_console, show_diff=diff)
+            if not is_json:
+                render_suite_result(result, console=out_console, show_diff=diff)
 
             if update_baseline:
                 saved_path = save_baseline(state_dir, result, model_suffix=model_suffix)
-                out_console.print(
-                    f"Saved baseline: {saved_path}",
-                    style="dim",
-                    markup=False,
-                )
+                if not is_json:
+                    out_console.print(
+                        f"Saved baseline: {saved_path}",
+                        style="dim",
+                        markup=False,
+                    )
 
             all_results.append(result)
             if not result.all_passed:
                 any_failed = True
 
-        if is_matrix:
+        if not is_json and is_matrix:
             render_matrix_comparison(suite_results, console=out_console)
 
     if github_summary is not None:
@@ -198,6 +216,9 @@ def run_command(
             env_summary and github_summary.resolve() == Path(env_summary).resolve()
         )
         write_github_summary(all_results, github_summary, append=should_append)
+
+    if is_json:
+        typer.echo(render_json_report(all_results))
 
     raise typer.Exit(code=1 if any_failed else 0)
 
