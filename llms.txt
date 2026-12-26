@@ -1,0 +1,69 @@
+# Benchpress (`benchpress-ai`)
+
+> Local-first, zero-telemetry CLI regression runner for AI prompts, system instructions, JSON schemas, and agent tool calls.
+
+- PyPI package: `benchpress-ai`
+- CLI command: `benchpress`
+- Repository: https://github.com/DTA563/Benchpress
+- License: MIT
+- Python: 3.11+ (tested on 3.11, 3.12, 3.13, 3.14)
+
+## Install
+
+- `pip install benchpress-ai`
+- `uv tool install benchpress-ai`
+- `uvx --from benchpress-ai benchpress run`
+
+## CLI Commands
+
+- `benchpress init [DIR] [--provider openai|ollama|anthropic|gemini] [--model NAME] [--force]`
+  - Scaffolds `evals/sample_suite.yaml`, `prompts/system.md`, and `schemas/output.json`.
+- `benchpress run [TARGET] [--jobs N] [--cached] [--no-cache] [--diff] [--update-baseline] [--github-summary PATH] [--format terminal|json] [--state-dir .benchpress]`
+  - Discovers `.yaml`, `.yml`, and `.toml` suites (default `./evals`).
+  - Auto-loads local `.env` from CWD (existing env vars win).
+  - Exit codes: `0` all pass, `1` case/assertion failure or offline cache miss, `2` config/auth/flag error.
+- `benchpress cache stats [--state-dir .benchpress]`
+- `benchpress cache clear [--state-dir .benchpress]`
+- `benchpress --version`
+
+## Providers & Environment Variables
+
+- `openai`, `openai_compatible`: `OPENAI_API_KEY` (default `gpt-4o-mini`)
+- `ollama`: no API key required (default `http://localhost:11434`, `llama3.2`)
+- `anthropic`: `ANTHROPIC_API_KEY` (default `claude-3-5-haiku-latest`)
+- `gemini`: `GEMINI_API_KEY` or `GOOGLE_API_KEY` (default `gemini-3.5-flash-lite`)
+
+## Suite Format (YAML or TOML)
+
+Top-level keys: `name`, `provider`, `model` (or `models: [{provider, model, temperature?, max_tokens?, base_url?, api_key_env?}]`), `temperature`, `max_tokens`, `base_url`, `api_key_env`, `timeout_seconds`, `system_prompt` or `system_prompt_file`, `tools` or `tools_file`, `cases`.
+
+Each case: `id`, `input` (string or message list), `assert` (list of assertions), optional per-case `temperature`, `max_tokens`, `system_prompt`/`system_prompt_file`.
+
+All relative file paths resolve against the suite file's parent directory.
+
+## Assertion Types (11)
+
+- `json_schema`: `schema` or `schema_file`, optional `strip_markdown_fences` (default `false`)
+- `json_path`: `path` + one or more of `equals`, `contains`, `not_contains`, `exists`, `regex`
+- `regex`: `pattern`, optional `flags` (`i`, `m`, `s`)
+- `contains` / `not_contains`: `value`, optional `case_sensitive`
+- `max_tokens` / `max_latency_ms` / `max_cost_usd`: `limit`
+- `tool_called`: `name`, `called` (default `true`), `arguments`, `arguments_subset`, `min_calls`, `max_calls`
+- `python`: `file` (`"rel/checks.py:func_name"`), optional `params`; return `bool`, `(bool, str)`, or `AssertionResult`
+- `llm_judge`: `rubric`, optional `provider`, `model`, `base_url`, `api_key_env`, `temperature` (SQLite-cached)
+
+## Local State & Security
+
+- Cache: `.benchpress/cache.db` (SQLite WAL, gitignored). Keyed by SHA-256 of canonical request JSON. Single-character prompt edits invalidate the cache.
+- Baselines: `.benchpress/baselines/<suite>.json` (or `<suite>__<provider>_<model>.json` for matrix suites). Deterministic sorted JSON meant to be Git-tracked.
+- Zero telemetry: direct `httpx` requests only to the user's configured model endpoint.
+
+## Docs & Examples
+
+- [README.md](README.md): Overview, badges, agent snippet, CI snippet
+- [walkthrough.md](walkthrough.md): Plain-English guide with zero code blocks
+- [SECURITY.md](SECURITY.md): Security model, OIDC provenance, vulnerability reporting
+- [CHANGELOG.md](CHANGELOG.md): Release history
+- [examples/evals/support_agent.yaml](examples/evals/support_agent.yaml): Single-model example
+- [examples/evals/model_matrix.yaml](examples/evals/model_matrix.yaml): 3-model matrix example
+- [.agents/skills/benchpress/SKILL.md](.agents/skills/benchpress/SKILL.md): Cross-agent skill (`npx skills add DTA563/Benchpress`)
